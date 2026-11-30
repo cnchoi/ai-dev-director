@@ -10,6 +10,9 @@ sessions instead of pay-per-use API keys.
 > 아래 [알려진 한계](#알려진-한계-known-limits)를 먼저 읽어 주세요.
 > **This is not a hardened product.** It runs AI-written code and tests on your machine. Try it in a VM first.
 
+> **라이선스: 개인·연구용 무료, 상업적 이용 불가** (PolyForm Noncommercial 1.0.0, v3.3.0부터). [아래 참고](#라이선스-license).
+> **License: free for personal and research use, no commercial use.**
+
 > 상태: 개인 운영 환경에서 매일 쓰고 있는 코드를 그대로 공개한 것입니다. 윈도우 우선, 한국어 UI.
 > **macOS / Linux: 코드는 준비돼 있지만 미검증입니다** (v3.1.8, 아래 참고). 맥에서 돌려 보신 분은 이슈로 알려 주시면 고맙겠습니다.
 > Status: the code we run daily, published as-is. Windows-first, Korean UI, English comments.
@@ -75,7 +78,7 @@ sessions instead of pay-per-use API keys.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q            # 638개 테스트, CLI 없이 스텁으로 돕니다 (약 25~35분)
+python -m pytest -q            # 638개 중 636개 실행 (2개는 실제 CLI용 opt-in), 스텁으로 돕니다 (약 25~35분)
 ```
 
 2026-11-29 기준 633/636 통과, 3개 실패 (v3.2.2에서 보완 상한 테스트 8개 추가, 윈도우에서 통과). 실패 3개는 알려진 드리프트입니다: 두 개는 "저장소가 아닌 폴더는 거부"를
@@ -201,4 +204,13 @@ docs/                  설계·마일스톤 기록
 
 ## 라이선스 (License)
 
-MIT License — `LICENSE` 파일을 보세요. 자유롭게 쓰고, 고치고, 재배포할 수 있습니다. 저작권 표시와 라이선스 문구만 남겨 주세요.
+**PolyForm Noncommercial License 1.0.0** (v3.3.0부터). 전문은 `LICENSE` 파일에 있습니다. 아래는 요약이고, 다를 때는 `LICENSE` 전문이 우선합니다.
+
+- **됩니다:** 개인 사용, 학습, 연구, 취미 프로젝트, 비영리·교육·공공 연구 기관에서의 사용. 고치고 재배포해도 됩니다. 재배포할 때는 이 라이선스와 `Required Notice` 줄을 함께 전달해 주세요.
+- **안 됩니다:** 상업적 이용. 회사 업무에 쓰거나, 유료 제품·서비스에 넣거나, 돈을 받고 제공하는 것.
+- 상업적으로 쓰고 싶으시면 이슈로 연락 주세요. 별도로 허락해 드릴 수 있습니다.
+- v3.2.2까지는 MIT로 공개됐고, 그 버전들은 계속 MIT입니다. 이 변경은 v3.3.0부터 적용됩니다.
+- 이 라이선스는 OSI가 말하는 "오픈소스"가 아닙니다. 소스는 공개하되 비상업 용도로 제한하는 라이선스입니다.
+
+Source-available, noncommercial. Personal, research, hobby and nonprofit use is permitted; commercial use is not.
+Versions up to v3.2.2 remain under the MIT License.
