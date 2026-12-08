@@ -131,6 +131,11 @@ class ProcessTreeRunner:
         never affect the call itself."""
         row_id = None
         try:
+            from core import cli_prefs
+            argv = cli_prefs.apply(argv)             # per-role model / reasoning effort (config.yaml `models:`)
+        except Exception:
+            pass
+        try:
             from core import usage
             if usage.provider_of(argv[0] if argv else "") and not cls._guarded(argv):
                 row_id = usage.call_started(argv, stdin_data)
@@ -150,6 +155,11 @@ class ProcessTreeRunner:
         try:
             from core import usage
             usage.call_finished(row_id, argv, stdin_data, result)
+        except Exception:
+            pass
+        try:
+            from core import cli_prefs
+            cli_prefs.note_result(argv, result.exit_code, result.stdout, result.stderr)
         except Exception:
             pass
         return result

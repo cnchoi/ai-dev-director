@@ -26,6 +26,37 @@ reviewer:
 antigravity:
   enabled: false
 
+# Model and reasoning effort per role (v3.3.1). Empty = whatever the CLI account defaults to.
+# Roles: head, head_decision (HEAD judging a finished milestone; inherits from head), builder, reviewer.
+# Providers: claude, openai, antigravity. Effort: claude/antigravity low|medium|high|xhigh|max,
+# openai minimal|low|medium|high|xhigh. Model names are the CLI's own (`claude --model`, `codex -m`, `agy models`).
+# A value the CLI refuses is dropped after one failed call and the CLI default is used again.
+# Note: a PASS verdict also carries the next milestone's plan, so head_decision plans too.
+models:
+  head:
+    claude:      {model: "", effort: ""}
+    openai:      {model: "", effort: ""}
+    antigravity: {model: "", effort: ""}
+  head_decision:
+    claude:      {model: "", effort: ""}
+    openai:      {model: "", effort: ""}
+    antigravity: {model: "", effort: ""}
+  builder:
+    claude:      {model: "", effort: ""}
+    openai:      {model: "", effort: ""}
+    antigravity: {model: "", effort: ""}
+  reviewer:
+    claude:      {model: "", effort: ""}
+    openai:      {model: "", effort: ""}
+    antigravity: {model: "", effort: ""}
+
+# Subscription quota check before a mission (v3.3.1). Reads what the CLIs already know: `agy usage` and the
+# rate-limit record of the last Codex session (an upper bound). Claude Code exposes nothing, so it stays unknown.
+# A provider with 0% left in a window that has not reset is skipped up front; under low_pct you get a warning.
+quota:
+  precheck: true
+  low_pct: 15
+
 timeouts:
   head: 300
   builder: 600

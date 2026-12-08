@@ -83,9 +83,22 @@ def _conn() -> sqlite3.Connection:
         duration_sec REAL, prompt_chars INTEGER, output_chars INTEGER,
         tokens_in INTEGER, tokens_out INTEGER, tokens_total INTEGER, tokens_exact INTEGER DEFAULT 0,
         exit_code INTEGER, source TEXT DEFAULT 'live')""")
+    if "model" not in {row[1] for row in conn.execute("PRAGMA table_info(ai_usage)")}:
+        try:
+            conn.execute("ALTER TABLE ai_usage ADD COLUMN model TEXT")     # "model/effort" when config chose one
+        except sqlite3.OperationalError:
+            pass                                                           # another process added it first
     conn.execute("CREATE INDEX IF NOT EXISTS ai_usage_started ON ai_usage(started_at)")
     conn.execute("CREATE INDEX IF NOT EXISTS ai_usage_mission ON ai_usage(mission_id)")
     return conn
+
+
+def _model_of(argv: List[str]) -> Optional[str]:
+    try:
+        from core import cli_prefs
+        return cli_prefs.describe(argv)
+    except Exception:
+        return None
 
 
 def call_started(argv: List[str], prompt: Optional[str]) -> Optional[int]:
@@ -96,10 +109,10 @@ def call_started(argv: List[str], prompt: Optional[str]) -> Optional[int]:
     ctx = context()
     with _conn() as conn:
         cur = conn.execute(
-            "INSERT INTO ai_usage (started_at, status, provider, role, stage, run_id, mission_id, pid, prompt_chars) "
-            "VALUES (?, 'RUNNING', ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO ai_usage (started_at, status, provider, role, stage, run_id, mission_id, pid, prompt_chars, model) "
+            "VALUES (?, 'RUNNING', ?, ?, ?, ?, ?, ?, ?, ?)",
             (datetime.utcnow().isoformat(), provider, ctx.get("role"), ctx.get("stage"), ctx.get("run_id"),
-             ctx.get("mission_id"), os.getpid(), len(prompt or "")))
+             ctx.get("mission_id"), os.getpid(), len(prompt or ""), _model_of(argv)))
         return cur.lastrowid
 
 

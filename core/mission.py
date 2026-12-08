@@ -154,6 +154,12 @@ class MissionRunner:
         self.store.save(mission)
         from core import usage
         usage.set_context(mission_id=mission_id)
+        if mission["status"] == "RUNNING":
+            try:                                  # a provider with provably nothing left is skipped, not called and failed
+                from core import quota
+                quota.preflight_for(self.factory().config, self.notify)
+            except Exception:
+                pass
         try:
             while mission["status"] == "RUNNING":
                 mission = self._advance(mission)

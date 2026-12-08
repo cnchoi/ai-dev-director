@@ -56,5 +56,8 @@
 .ai-item{font-size:12px;color:var(--muted);padding:5px 8px;background:#111b27;border-radius:6px;overflow-wrap:anywhere}
 .director-v2 .ai-card-usage{font-size:11px;color:var(--muted);margin:10px 0 0;padding-top:8px;border-top:1px solid var(--border);line-height:1.5}
 .director-v2 .ai-card-usage.busy{color:var(--green)}
+.director-v2 .ai-card-quota{font-size:11px;color:var(--muted);margin:4px 0 0;line-height:1.5}
+.director-v2 .ai-card-quota.low{color:#d9a400}
+.director-v2 .ai-card-quota.exhausted{color:#e5484d}
 @media(max-width:1100px){.ai-grid{grid-template-columns:1fr}}
 @media(max-width:800px){.ai-row{grid-template-columns:1fr 1fr;row-gap:2px}.ai-row.head{display:none}}

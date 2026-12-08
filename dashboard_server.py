@@ -726,6 +726,16 @@ STAGE_KO = {"PLANNING": "계획", "ORDER_READY": "구현 준비", "BUILDING": "�
             "ENTRY_REVIEW": "오더 검토", "CHAT": "대화"}
 
 
+def _quota_view() -> dict:
+    """Subscription quota left per provider, for the provider cards; {} when unknown or switched off."""
+    try:
+        from core import quota
+        opts = quota.settings(load_config())
+        return quota.view(opts["low_pct"]) if opts["precheck"] else {}
+    except Exception:
+        return {}
+
+
 def build_activity_payload(limit_missions: int = 5) -> dict:
     """What the three AIs are doing and have done: missions step by step, who is working right now, per-role work
     (calls, CLI time, tokens) and the latest pipeline events. Read-only; shared by 8080 and the 8081 console."""
@@ -756,7 +766,8 @@ def build_activity_payload(limit_missions: int = 5) -> dict:
     return {"server_time": datetime.utcnow().isoformat(), "missions": views,
             "focus_mission_id": focus["mission_id"] if focus else None, "working_now": running,
             "usage": usage.summary(focus["mission_id"] if focus else None), "recent_calls": usage.recent_calls(15),
-            "events": events, "names": {"provider": usage.PROVIDER_NAME, "role": usage.ROLE_NAME}}
+            "events": events, "names": {"provider": usage.PROVIDER_NAME, "role": usage.ROLE_NAME},
+            "quota": _quota_view()}
 
 
 def build_replay_payload(mission_id: str = "") -> dict:
@@ -845,6 +856,8 @@ def start_goal_mission(project_path: str, goal: str, profile: Optional[str] = No
             project_context["note"] = "Continuing from the latest mission deliverable (isolated worktree) of this project; the listed files already exist there."
         from core import usage
         usage.set_context(stage="CHAT", run_id=None, mission_id=None)
+        from core import quota
+        quota.preflight_for(orch.config)
         resp = orch.head_chat(goal, project_context, [])
     except Exception as e:
         cm.add_message(sid, "SYSTEM", f"HEAD Error: {str(e)[:500]}")

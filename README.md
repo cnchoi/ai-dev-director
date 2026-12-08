@@ -78,10 +78,10 @@ sessions instead of pay-per-use API keys.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q            # 638개 중 636개 실행 (2개는 실제 CLI용 opt-in), 스텁으로 돕니다 (약 25~35분)
+python -m pytest -q            # 658개 중 656개 실행 (2개는 실제 CLI용 opt-in), 스텁으로 돕니다 (약 25~35분)
 ```
 
-2026-11-29 기준 633/636 통과, 3개 실패 (v3.2.2에서 보완 상한 테스트 8개 추가, 윈도우에서 통과). 실패 3개는 알려진 드리프트입니다: 두 개는 "저장소가 아닌 폴더는 거부"를
+2026-12-08 기준 653/656 통과, 3개 실패 (v3.3.1에서 역할별 모델·한도 확인 테스트 20개 추가, 윈도우에서 통과). 실패 3개는 알려진 드리프트입니다: 두 개는 "저장소가 아닌 폴더는 거부"를
 기대하는 옛 UI 테스트인데 v3.0부터 빈 폴더도 자동 준비(greenfield)하도록 바뀌었고, 하나는 스냅샷 제외 목록 픽스처
 드리프트입니다. 안전 게이트·정책·미션 테스트는 모두 통과합니다.
 
@@ -115,7 +115,7 @@ python director.py status
 python director.py clean-worktrees -p D:/work/my_project --dry-run
 ```
 
-## 호출 수와 토큰 (Measured cost, v3.2.2)
+## 호출 수와 토큰 (Measured cost, v3.3.1)
 
 "AI끼리 계속 돌려서 토큰이 무섭다"는 말씀을 듣고, 같은 과제(빈 폴더에 가계부 명령줄 도구, 세 단계 미션)를 실제 CLI로
 여러 번 돌려 호출 하나하나가 왜 일어났는지 따져 봤습니다.
@@ -126,6 +126,7 @@ python director.py clean-worktrees -p D:/work/my_project --dry-run
 | v3.2.1 | Codex / Antigravity / Claude | 60분 | 25 | 0 | 약 39만 |
 | v3.2.1 | Claude / Antigravity / Claude | 20분 | 10 | 0 | 약 28만 |
 | v3.2.2 | Codex / Antigravity / Claude | 42분 | 22 | 0 | 약 32만 |
+| v3.3.1 | Claude (판정만 `sonnet` / `low`) / Antigravity / Claude | 18분 | 9 | 0 | 약 17만 |
 
 과제 하나로 잰 값이라 다른 작업에서는 달라집니다. 읽는 법:
 
@@ -139,6 +140,13 @@ python director.py clean-worktrees -p D:/work/my_project --dry-run
 - **v3.2.2 행의 42분은 상한의 효과가 아닙니다.** 이 실행에서 Codex는 과제를 다섯 단계로 나눴고 보완을 두 번(서로 다른 단계에서
   한 번씩) 요청해, 상한이 걸린 적이 없습니다. 같은 과제라도 HEAD의 진행 방식이 실행마다 달라집니다. 상한은 평균을 낮추는
   장치가 아니라 한 단계에서 보완이 되풀이되는 최악의 경우를 막는 장치이고, 지금은 단위 테스트로만 확인됐습니다.
+
+- **v3.3.1 행은 HEAD의 판정 호출만 가벼운 모델로 돌린 실행입니다** (`models.head_decision.claude: {model: sonnet, effort: low}`,
+  2026-12-08). 세 단계가 모두 한 번에 통과했고 판정 3회는 합쳐 61초였습니다. 9회와 약 17만은 미션 장부 기준이라 첫 기획 호출 1회(약 9천 토큰)가
+  빠져 있고, 그것을 더하면 위 Claude HEAD 행과 같은 10회 구조입니다. 토큰은 약 28만에서 약 17만으로 줄었지만
+  **한 번씩 잰 값이고 조건이 같지 않습니다.** 만들어진 테스트가 63개로 위 실행(109개)보다 적어 판정 자료 자체가 작았습니다.
+  확인된 것은 "판정을 가벼운 모델에 맡겨도 미션이 끝까지 통과한다"까지이고, 절약 폭은 아직 단정하지 않습니다.
+  HEAD와 REVIEWER가 둘 다 Claude라 세 회사의 교차 검수 구성은 아닙니다.
 
 없앤 낭비:
 
@@ -157,6 +165,18 @@ python director.py clean-worktrees -p D:/work/my_project --dry-run
 자율 모드(`autonomy`)와 프로필(`quick / standard / deep`), 프로젝트별 검증 명령(`projects`)을 둡니다.
 프로젝트별 검증 명령을 프로젝트 안이 아니라 여기에 두는 이유는 빌더가 그것을 약화시킬 수 없게 하기 위해서입니다.
 
+**역할별 모델과 추론 강도 (v3.3.1)** `models:` 에 역할(`head`, `head_decision`, `builder`, `reviewer`)과
+공급자별로 `{model, effort}` 를 적습니다. 비워 두면 CLI 계정의 기본값을 그대로 씁니다. `head_decision` 은
+HEAD가 끝난 단계를 판정할 때만 쓰는 설정이고, 비워 두면 `head` 를 따릅니다. 예를 들어 판정만 가벼운 모델로
+돌릴 수 있습니다. 통과 판정에는 다음 단계 계획이 함께 실리므로 판정 모델이 계획도 세운다는 점은 알고 쓰세요.
+CLI가 거절한 값은 한 번 실패한 뒤 버리고 기본값으로 돌아갑니다. 작업 장부에 호출마다 쓴 모델이 남습니다.
+
+**구독 한도 미리 확인 (v3.3.1)** 미션을 시작할 때 CLI가 이미 알고 있는 한도를 읽습니다. Antigravity는
+`agy usage`, Codex는 마지막 세션 기록의 한도 정보입니다. Codex 값은 마지막으로 쓴 시점 기준이라 "최대 N% 남음"
+으로 표시합니다. Claude Code는 한도를 밖으로 알려 주지 않아 "알 수 없음"으로 둡니다. 어떤 구간이 0% 이고
+아직 초기화 전이면 그 AI를 부르지 않고 바로 다른 AI로 넘기고, `low_pct`(기본 15%) 아래면 경고만 합니다.
+콘솔의 AI 카드에도 남은 한도가 보입니다. 끄려면 `quota: {precheck: false}`.
+
 `companion.json` 은 콘솔 포트와(선택) 허용 프로젝트 목록입니다. 콘솔은 항상 `127.0.0.1` 에만 바인딩되며,
 상태를 바꾸는 요청은 로컬 출처 검사와 브리지 토큰(`data/solomon-bridge.token`, 첫 실행 때 생성)을 요구합니다.
 
@@ -168,11 +188,12 @@ companion_server.py    8081 콘솔 서버 (정적 파일 허용 목록 + /ops/* 
 dashboard_server.py    작업실(/classic)·채팅·미션 정지·상태 요약
 agents/                HEAD / BUILDER / REVIEWER 어댑터 (claude, codex, antigravity, google 역할, mock)
 core/                  orchestrator, mission, autopilot(정책), safety(Scope Guard), verifier, git_manager,
-                       process_runner, provider_manager(장애 조치), research_*(TRIAD), usage(토큰 집계)
+                       process_runner, provider_manager(장애 조치), research_*(TRIAD), usage(토큰 집계),
+                       cli_prefs(역할별 모델), quota(구독 한도 확인)
 schemas/               ORDER / BuilderResult / ReviewResult / Decision / Provenance (pydantic)
 console/               TRINITY 무대와 작업실 프런트엔드 (의존성 없는 정적 파일)
 scripts/               폴더 선택 도우미, CLI 진단, 실패 run 재시도, 역할 smoke
-tests/                 638 tests (스텁 CLI로 격리, 로컬 설정 파일에 의존하지 않음; 실제 CLI 통합은 -m integration_cli 로 opt-in)
+tests/                 658 tests (스텁 CLI로 격리, 로컬 설정 파일에 의존하지 않음; 실제 CLI 통합은 -m integration_cli 로 opt-in)
 docs/                  설계·마일스톤 기록
 ```
 
