@@ -24,7 +24,7 @@ reviewer:
 # (https://antigravity.google/docs/faq/). Turn it on only if your plan allows it and you accept that risk; then
 # `provider: antigravity` works for a role again and the three-way TRIAD research mode becomes available.
 antigravity:
-  enabled: false
+  enabled: true
 
 # Model and reasoning effort per role (v3.3.1). Empty = whatever the CLI account defaults to.
 # Roles: head, head_decision (HEAD judging a finished milestone; inherits from head), builder, reviewer.
@@ -125,6 +125,6 @@ autonomy:
 # Only git projects under allowed_roots may be targeted; the Director's own folder is never a target.
 solomon:
   allowed_roots:
-    - "D:/work"
+    - "D:/projects"
   denied:
-    - "D:/work/ai-dev-director"
+    - "D:/projects/ai-dev-director"

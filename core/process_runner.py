@@ -132,7 +132,7 @@ class ProcessTreeRunner:
         row_id = None
         try:
             from core import cli_prefs
-            argv = cli_prefs.apply(argv)             # per-role model / reasoning effort (config.yaml `models:`)
+            argv, env = cli_prefs.apply_exec(argv, env)  # per-role channel (official / cc-switch), model & effort
         except Exception:
             pass
         try:
@@ -163,6 +163,21 @@ class ProcessTreeRunner:
         except Exception:
             pass
         return result
+
+    @staticmethod
+    def _redact_argv(argv: List[str]) -> List[str]:
+        """Hide inline `--settings` JSON payloads so third-party tokens never appear in logs."""
+        out: List[str] = []
+        skip_next = False
+        for item in argv:
+            if skip_next:
+                out.append("<redacted>")
+                skip_next = False
+                continue
+            out.append(item)
+            if str(item) == "--settings":
+                skip_next = True
+        return out
 
     @staticmethod
     def _guarded(argv: List[str]) -> bool:
@@ -203,7 +218,7 @@ class ProcessTreeRunner:
         stdout_chunks: List[str] = []
         stderr_chunks: List[str] = []
 
-        logger.info(f"[ProcessTreeRunner] Starting: {argv} (cwd={cwd}, timeout={timeout}s)")
+        logger.info(f"[ProcessTreeRunner] Starting: {cls._redact_argv(argv)} (cwd={cwd}, timeout={timeout}s)")
 
         # Start process with shell=False
         process = subprocess.Popen(

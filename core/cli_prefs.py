@@ -15,9 +15,11 @@ Empty or missing means "the CLI's own default" - exactly the behaviour before th
 CLI rejects is dropped for the rest of the process after the first failed call, so a typo costs one call, not
 one per milestone.
 """
+import json
 import logging
 import os
 import re
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("director")
@@ -111,26 +113,134 @@ def _is_work_call(provider: str, argv: List[str]) -> bool:
     return False
 
 
-def apply(argv: List[str]) -> List[str]:
-    """argv with the configured model/effort flags for the current role, or argv unchanged."""
+def apply_exec(
+    argv: List[str],
+    env: Optional[Dict[str, str]] = None,
+    *,
+    db_path: Optional[Path] = None,
+) -> Tuple[List[str], Optional[Dict[str, str]]]:
+    """Return (argv, env) with per-role channel (official vs cc-switch), model, and effort applied.
+
+    - Official subscription (default): strips any third-party/billing env vars and, for Claude,
+      clears lingering ~/.claude/settings.json env keys via `--settings` so subscription login is guaranteed.
+    - cc-switch third-party: only when explicitly selected in `model_settings`, reads secrets live
+      from ~/.cc-switch/cc-switch.db (mode=ro) and injects them into this child process memory only.
+    """
     try:
-        from core import usage
+        from core import cc_switch, model_settings, usage
+        from core.env_utils import get_sanitized_env
+
         provider = usage.provider_of(argv[0] if argv else "")
         if not provider or not _is_work_call(provider, argv):
-            return argv
-        if any(str(a) in ("--model", "-m", "--effort") for a in argv[1:]):
-            return argv                          # the caller already chose
+            return argv, env
+
         ctx = usage.context()
-        model, effort = choice(provider, ctx.get("role"), ctx.get("stage"))
-        flags = _flags(provider, model, effort)
-        if not flags:
-            return argv
-        if provider == "OPENAI":                 # options go before the trailing "-" (prompt on stdin)
-            return [argv[0], argv[1], *flags, *argv[2:]]
-        return [*argv, *flags]
-    except Exception as exc:                     # a preference must never break a call
+        role = ctx.get("role")
+        stage = ctx.get("stage")
+        stored = model_settings.for_role(role, stage)
+        cfg_model, cfg_effort = choice(provider, role, stage)
+
+        source = (stored.get("source") if stored else "official") or "official"
+        provider_id = (stored.get("providerId") if stored else "") or ""
+        model = (stored.get("model") if stored else "") or cfg_model
+        effort = (stored.get("effort") if stored else "") or cfg_effort
+
+        if model and not _SAFE_MODEL.match(model):
+            logger.warning("[cli_prefs] ignoring model name with unexpected characters for %s", provider)
+            model = ""
+        if effort and effort not in EFFORTS.get(provider, ()):
+            logger.warning("[cli_prefs] ignoring effort %r for %s (allowed: %s)", effort, provider, ", ".join(EFFORTS.get(provider, ())))
+            effort = ""
+        if (provider, model, effort) in _rejected:
+            model, effort = "", ""
+
+        caller_set_flags = any(str(a) in ("--model", "-m", "--effort") for a in argv[1:])
+
+        # ---- Branch 1: explicit cc-switch third-party provider ----
+        if source == "cc-switch" and provider_id:
+            prov = cc_switch.find_provider(provider, provider_id, include_secrets=True, db_path=db_path)
+            if prov is None:
+                logger.warning("[cli_prefs] cc-switch provider %r not found for %s; falling back to official", provider_id, provider)
+            else:
+                child_env = dict(env) if env is not None else get_sanitized_env()
+                if provider == "ANTHROPIC":
+                    env_map = dict(prov.get("env") or {})
+                    if model:
+                        env_map["ANTHROPIC_MODEL"] = model
+                    for k in cc_switch.CLAUDE_STRIP_ENV_KEYS:
+                        child_env.pop(k, None)
+                    child_env.update(env_map)
+                    new_argv = list(argv)
+                    if "--settings" not in new_argv[1:]:
+                        new_argv.extend(["--settings", json.dumps({"env": env_map}, ensure_ascii=False)])
+                    if not caller_set_flags:
+                        new_argv.extend(_flags(provider, model, effort))
+                    return new_argv, child_env
+
+                if provider == "OPENAI":
+                    effective_model = model or (prov.get("models") or [""])[0]
+                    base_url = prov.get("baseUrl") or ""
+                    wire_api = prov.get("wireApi") or ""
+                    api_key = prov.get("apiKey") or ""
+                    extra: List[str] = []
+                    if base_url:
+                        extra += ["-c", 'model_provider="cc_switch"']
+                        extra += ["-c", f"model_providers.cc_switch.name={json.dumps(prov['name'])}"]
+                        extra += ["-c", f"model_providers.cc_switch.base_url={json.dumps(base_url)}"]
+                        if wire_api:
+                            extra += ["-c", f"model_providers.cc_switch.wire_api={json.dumps(wire_api)}"]
+                        if api_key:
+                            extra += ["-c", 'model_providers.cc_switch.env_key="OPENAI_API_KEY"']
+                    if not caller_set_flags:
+                        extra += _flags(provider, effective_model, effort)
+                    if api_key:
+                        child_env["OPENAI_API_KEY"] = api_key
+                    new_argv = [argv[0], argv[1], *extra, *argv[2:]] if extra else list(argv)
+                    return new_argv, child_env
+
+                if provider == "GOOGLE":
+                    env_map = dict(prov.get("env") or {})
+                    if env_map:
+                        child_env.update(env_map)
+                    effective_model = model or (prov.get("models") or [""])[0]
+                    new_argv = list(argv)
+                    if not caller_set_flags:
+                        new_argv.extend(_flags(provider, effective_model, effort))
+                    return new_argv, child_env
+
+        # ---- Branch 2: official subscription (default) ----
+        new_argv = list(argv)
+        child_env = env
+        enforce_official_claude = (
+            provider == "ANTHROPIC"
+            and "--settings" not in new_argv[1:]
+            and (stored is not None or os.environ.get("DIRECTOR_TESTING") != "1")
+        )
+        if enforce_official_claude:
+            child_env = dict(env) if env is not None else get_sanitized_env()
+            empty_overrides: Dict[str, str] = {}
+            for k in cc_switch.CLAUDE_STRIP_ENV_KEYS:
+                child_env.pop(k, None)
+                empty_overrides[k] = ""
+            new_argv.extend(["--settings", json.dumps({"env": empty_overrides})])
+
+        if not caller_set_flags:
+            flags = _flags(provider, model, effort)
+            if flags:
+                if provider == "OPENAI":
+                    new_argv = [new_argv[0], new_argv[1], *flags, *new_argv[2:]]
+                else:
+                    new_argv = [*new_argv, *flags]
+        return new_argv, child_env
+    except Exception as exc:
         logger.warning("[cli_prefs] not applied: %s", exc)
-        return argv
+        return argv, env
+
+
+def apply(argv: List[str]) -> List[str]:
+    """argv with the configured model/effort flags for the current role, or argv unchanged."""
+    new_argv, _ = apply_exec(argv, None)
+    return new_argv
 
 
 def describe(argv: List[str]) -> Optional[str]:

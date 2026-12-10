@@ -209,6 +209,41 @@ def view(low_pct: int = LOW_PCT_DEFAULT) -> Dict[str, Dict[str, Any]]:
                      "windows": entry.get("windows") or []} for domain, entry in data.items()}
 
 
+_DOMAIN_TO_KEY = {"ANTHROPIC": "claude", "OPENAI": "openai", "GOOGLE": "antigravity"}
+
+
+def dashboard_summary(low_pct: int = LOW_PCT_DEFAULT, force: bool = False) -> Dict[str, Any]:
+    """Structured per-agent subscription quota summary for the dashboard UI."""
+    data = (snapshot(force=True) if force else cached()) or {}
+    items: List[Dict[str, Any]] = []
+    for domain in ("ANTHROPIC", "GOOGLE", "OPENAI"):
+        entry = data.get(domain) or _unknown("조회 중")
+        verdict = assess(entry, low_pct)
+        win = verdict.get("window")
+        windows_out = []
+        for w in entry.get("windows") or []:
+            windows_out.append({
+                "name": w.get("name"),
+                "label": _WINDOW_KO.get(w.get("name"), w.get("name")),
+                "remaining_pct": w.get("remaining_pct"),
+                "resets_at": w.get("resets_at"),
+                "resets_local": _local(w.get("resets_at")) if w.get("resets_at") else "",
+            })
+        items.append({
+            "domain": domain,
+            "provider": _DOMAIN_TO_KEY[domain],
+            "name": _NAMES.get(domain, domain),
+            "level": verdict["level"],
+            "remaining_pct": win["remaining_pct"] if win else None,
+            "text": describe(domain, entry, low_pct),
+            "upper_bound": bool(entry.get("upper_bound")),
+            "as_of": entry.get("as_of"),
+            "note": entry.get("note") or "",
+            "windows": windows_out,
+        })
+    return {"ok": True, "low_pct": low_pct, "ready": bool(data), "items": items}
+
+
 def assess(entry: Dict[str, Any], low_pct: int = LOW_PCT_DEFAULT) -> Dict[str, Any]:
     """level: ok | low | exhausted | unknown, with the tightest window."""
     known = [w for w in entry.get("windows") or [] if w.get("remaining_pct") is not None]
@@ -288,9 +323,14 @@ _ROLE_DOMAIN = {"openai": "OPENAI", "codex": "OPENAI", "claude": "ANTHROPIC", "a
 
 
 def role_domains(config: Optional[dict]) -> List[str]:
-    """The providers the configured HEAD, BUILDER and REVIEWER run on."""
+    """The subscription providers the configured HEAD, BUILDER and REVIEWER run on.
+    Roles explicitly routed through cc-switch third-party providers are excluded from subscription precheck."""
+    from core import model_settings
+
     found: List[str] = []
     for role in ("head", "builder", "reviewer"):
+        if model_settings.uses_cc_switch(role):
+            continue
         provider = str(((config or {}).get(role) or {}).get("provider") or "").lower()
         domain = _ROLE_DOMAIN.get(provider)
         if domain and domain not in found:

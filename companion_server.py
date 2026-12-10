@@ -147,6 +147,30 @@ class CompanionHandler(d.DashboardHandler):
         if path == '/ops/roles':
             from core.role_settings import current
             return self._send_json({'roles': current(d.load_config()), 'csrf': self.server.bridge_token if self.authorized() else None})
+        if path == '/ops/model-catalog':
+            from core import cc_switch, model_settings
+            from core.role_settings import current as current_roles
+            q = parse_qs(urlsplit(self.path).query)
+            force = q.get('refresh', ['0'])[0] in ('1', 'true', 'yes')
+            cat = cc_switch.get_model_catalog(force_refresh=force)
+            cat['roles'] = current_roles(d.load_config())
+            cat['prefs'] = model_settings.current()
+            cat['csrf'] = self.server.bridge_token if self.authorized() else None
+            return self._send_json(cat)
+        if path == '/ops/model-prefs':
+            from core import model_settings
+            from core.role_settings import current as current_roles
+            return self._send_json({
+                'roles': current_roles(d.load_config()),
+                'prefs': model_settings.current(),
+                'csrf': self.server.bridge_token if self.authorized() else None,
+            })
+        if path == '/ops/quota':
+            from core import quota
+            q = parse_qs(urlsplit(self.path).query)
+            force = q.get('refresh', ['0'])[0] in ('1', 'true', 'yes')
+            opts = quota.settings(d.load_config())
+            return self._send_json(quota.dashboard_summary(low_pct=opts['low_pct'], force=force))
         if path in STATIC_FILES:
             name = STATIC_FILES[path]
             body = (ROOT / 'console' / name).read_bytes()
@@ -221,12 +245,13 @@ class CompanionHandler(d.DashboardHandler):
                 size = int(self.headers.get('Content-Length', '0'))
                 if not 0 < size <= 1024 or self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
                     raise ValueError('Invalid role request')
-                roles = save(json.loads(self.rfile.read(size)))
+                roles = save(json.loads(self.rfile.read(size)), allow_duplicates=True)
                 try:
                     # Make the provider cards show the new HEAD/BUILDER/REVIEWER labels right away instead of
                     # after the next run (resolve_roles rewrites provider_health.current_role; can_proceed is ignored here).
                     from core.provider_manager import ProviderManager
-                    ProviderManager().resolve_roles(roles['head'], roles['builder'], roles['reviewer'], strict=True)
+                    strict = len(set(roles.values())) == 3
+                    ProviderManager().resolve_roles(roles['head'], roles['builder'], roles['reviewer'], strict=strict)
                     d.invalidate_status_cache()
                 except Exception as exc:  # bookkeeping only; the saved file is already the source of truth
                     logging.getLogger('director.companion').warning('role bookkeeping refresh failed: %s', exc)
@@ -235,6 +260,41 @@ class CompanionHandler(d.DashboardHandler):
                 return self._send_json({'error': str(exc)}, 400)
             except OSError:
                 return self._send_json({'error': '역할 설정을 저장하지 못했습니다.'}, 500)
+        if self.path == '/ops/model-prefs':
+            if not d.is_request_origin_allowed(self.headers, self.server.server_address[1])[0] or not self.authorized():
+                return self._send_json({'error': 'local authenticated request required'}, 403)
+            try:
+                from core import model_settings
+                from core.role_settings import current as current_roles, save as save_roles
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 8192 or self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+                    raise ValueError('Invalid model preference request')
+                payload = json.loads(self.rfile.read(size))
+                if not isinstance(payload, dict):
+                    raise ValueError('JSON 객체가 필요합니다.')
+                roles = current_roles(d.load_config())
+                if 'roles' in payload and payload['roles'] is not None:
+                    roles = save_roles(payload['roles'], allow_duplicates=True)
+                    try:
+                        from core.provider_manager import ProviderManager
+                        strict = len(set(roles.values())) == 3
+                        ProviderManager().resolve_roles(roles['head'], roles['builder'], roles['reviewer'], strict=strict)
+                        d.invalidate_status_cache()
+                    except Exception as exc:
+                        logging.getLogger('director.companion').warning('role bookkeeping refresh failed: %s', exc)
+                prefs = model_settings.current()
+                if 'prefs' in payload and payload['prefs'] is not None:
+                    prefs = model_settings.save(payload['prefs'])
+                return self._send_json({
+                    'ok': True,
+                    'roles': roles,
+                    'prefs': prefs,
+                    'message': '저장됨 · 다음 AI 호출부터 선택한 채널/모델/추론 강도가 적용됩니다.',
+                })
+            except (ValueError, TypeError, KeyError) as exc:
+                return self._send_json({'error': str(exc)}, 400)
+            except OSError:
+                return self._send_json({'error': '모델 설정을 저장하지 못했습니다.'}, 500)
         if self.path == '/ops/missions/stop':
             # 작업 정지 (2026-11-03): stop running missions + kill their CLI processes; the dashboard stays up.
             if not d.is_request_origin_allowed(self.headers, self.server.server_address[1])[0] or not self.authorized():

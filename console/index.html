@@ -52,9 +52,9 @@
   <section id="stage-center" aria-label="세 AI 작업 무대">
     <div id="stinger" aria-hidden="true"></div>
     <div id="role-menu" role="menu" hidden></div>
-    <div class="slot-label" data-slot="0"><span class="slot-role">HEAD · 지휘</span><strong class="slot-name">—</strong><span class="slot-status">대기</span><span class="slot-stat"></span></div>
-    <div class="slot-label" data-slot="1"><span class="slot-role">BUILDER · 구현</span><strong class="slot-name">—</strong><span class="slot-status">대기</span><span class="slot-stat"></span></div>
-    <div class="slot-label" data-slot="2"><span class="slot-role">REVIEWER · 검수</span><strong class="slot-name">—</strong><span class="slot-status">대기</span><span class="slot-stat"></span></div>
+    <div class="slot-label" data-slot="0"><span class="slot-role">HEAD · 지휘</span><strong class="slot-name">—</strong><span class="slot-model"></span><span class="slot-status">대기</span><span class="slot-stat"></span></div>
+    <div class="slot-label" data-slot="1"><span class="slot-role">BUILDER · 구현</span><strong class="slot-name">—</strong><span class="slot-model"></span><span class="slot-status">대기</span><span class="slot-stat"></span></div>
+    <div class="slot-label" data-slot="2"><span class="slot-role">REVIEWER · 검수</span><strong class="slot-name">—</strong><span class="slot-model"></span><span class="slot-status">대기</span><span class="slot-stat"></span></div>
 
     <div id="stage-foot">
       <p id="caption"></p>
@@ -77,6 +77,13 @@
     <div class="total"><b id="total-tokens">0</b><span>토큰</span></div>
     <small id="total-sub" class="total-sub">호출 0회 · CLI 0초</small>
     <div id="share-bar" class="share" aria-hidden="true"><i data-p="ANTHROPIC"></i><i data-p="GOOGLE"></i><i data-p="OPENAI"></i></div>
+    <section id="quota-box" class="card quota-card">
+      <div class="card-head">
+        <span class="kicker">구독 잔여량</span>
+        <button type="button" id="btn-quota-refresh" class="quota-refresh" title="구독 잔여량 새로고침">↻</button>
+      </div>
+      <div id="quota-rows" class="quota-rows"></div>
+    </section>
     <div id="role-rows"></div>
     <section class="feed">
       <span class="kicker">최근 AI 호출</span>
