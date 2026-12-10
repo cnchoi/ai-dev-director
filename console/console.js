@@ -145,13 +145,57 @@ async function chooseProjectFolder(){
 function setupFolderPicker(){
  const old=doc.getElementById('project-change'),form=doc.getElementById('project-form');if(!old||!form)return;
  const button=old.cloneNode(true);old.replaceWith(button);button.textContent='폴더 선택…';
- const manual=el('button','경로 직접 입력','ghost');manual.type='button';manual.onclick=()=>{form.style.display=form.style.display==='none'?'':'none';if(form.style.display!=='none')doc.getElementById('project-input').focus();};
+ const manual=el('button','경로 직접 입력','ghost');manual.type='button';manual.onclick=()=>{form.style.display='';doc.getElementById('project-input').focus();};
  button.after(' ',manual);
  const note=doc.getElementById('project-result');
- button.onclick=async()=>{if(button.disabled)return;button.disabled=true;const label=button.textContent;button.textContent='폴더 선택 창 열림…';
-  try{const r=await chooseProjectFolder();if(r){form.style.display='';if(note)note.textContent=r.ok?'선택됨 · '+r.path:r.message;if(r.ok){form.style.display='none';doc.getElementById('project-name').textContent=r.path.split(/[\/]/).filter(Boolean).pop();doc.getElementById('project-path').textContent=r.path;}}}
-  catch(e){form.style.display='';if(note)note.textContent='폴더 선택 창을 열지 못했습니다. 경로를 직접 입력해 주세요. ('+e.message+')';}
-  finally{button.disabled=false;button.textContent=label;refresh();}};
+ let browserBox=doc.getElementById('inline-folder-browser');
+ if(!browserBox){
+  browserBox=doc.createElement('div');
+  browserBox.id='inline-folder-browser';
+  browserBox.style.cssText='display:none;margin:8px 0;padding:8px;border:1px solid rgba(255,255,255,.15);border-radius:8px;background:rgba(10,14,24,.9);max-height:220px;overflow:auto;';
+  manual.after(browserBox);
+ }
+ async function openInlineBrowser(targetPath){
+  browserBox.style.display='block';
+  browserBox.replaceChildren(el('div','폴더 불러오는 중…','muted'));
+  let data;
+  try{data=await fetch('/ops/browse?path='+encodeURIComponent(targetPath||''),{cache:'no-store'}).then(r=>r.json());}
+  catch(e){data={ok:false,error:e.message};}
+  browserBox.replaceChildren();
+  if(!data.ok){
+   browserBox.append(el('div',data.error||'폴더를 열 수 없습니다.','muted'));
+   const rootBtn=el('button','드라이브 목록','ghost');rootBtn.type='button';rootBtn.onclick=()=>openInlineBrowser('');browserBox.append(rootBtn);
+   return;
+  }
+  const bar=doc.createElement('div');bar.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;';
+  const curTxt=el('span',data.path||'내 PC 드라이브','muted');curTxt.style.cssText='font-size:11px;word-break:break-all;';
+  bar.append(curTxt);
+  if(data.path){
+   const pickBtn=el('button','이 폴더 선택','');pickBtn.type='button';
+   pickBtn.onclick=()=>{
+    const inp=doc.getElementById('project-input');if(inp)inp.value=data.path;
+    browserBox.style.display='none';
+    form.requestSubmit?form.requestSubmit():form.submit();
+   };
+   bar.append(pickBtn);
+  }
+  const closeBtn=el('button','닫기','ghost');closeBtn.type='button';closeBtn.onclick=()=>{browserBox.style.display='none';};
+  bar.append(closeBtn);
+  browserBox.append(bar);
+  if(data.path){
+   const up=el('button','⬆ 상위 폴더 (..)','ghost');up.type='button';up.style.cssText='display:block;width:100%;text-align:left;margin:2px 0;';
+   up.onclick=()=>openInlineBrowser(data.parent||'');browserBox.append(up);
+  }
+  for(const d of (data.dirs||[])){
+   const b=el('button','📁 '+d.name,'ghost');b.type='button';b.style.cssText='display:block;width:100%;text-align:left;margin:2px 0;';
+   b.onclick=()=>openInlineBrowser(d.path);browserBox.append(b);
+  }
+ }
+ button.onclick=()=>{
+  if(browserBox.style.display==='block'){browserBox.style.display='none';return;}
+  const cur=(doc.getElementById('project-input')&&doc.getElementById('project-input').value)||'D:\\projects';
+  openInlineBrowser(cur);
+ };
 }
 
 // ---------------------------------------------------------------- 시스템 중지 (2026-11-02): stop the companion from the console

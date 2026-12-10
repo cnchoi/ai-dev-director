@@ -1,6 +1,7 @@
 """Upgraded local console on 8081. Frozen 8080 is deliberately untouched."""
 import json
 import logging
+import os
 import re
 import secrets
 import subprocess
@@ -48,6 +49,32 @@ def login_url() -> str:
 
 def _same(a: str, b: str) -> bool:
     return secrets.compare_digest(str(a).encode('utf-8'), str(b).encode('utf-8'))
+
+
+def browse_directories(raw_path: str = "") -> dict:
+    """List drives (when empty on Windows) or immediate subdirectories of raw_path for the in-browser picker."""
+    import string
+    raw = str(raw_path or "").strip()
+    if not raw:
+        if os.name == "nt":
+            drives = [f"{d}:\\" for d in string.ascii_uppercase if os.path.exists(f"{d}:\\")]
+            return {"ok": True, "path": "", "parent": "", "dirs": [{"name": d, "path": d} for d in drives]}
+        raw = str(Path.home())
+    try:
+        target = Path(raw).resolve()
+        if not target.is_dir():
+            return {"ok": False, "error": "폴더를 찾을 수 없습니다."}
+        parent = "" if target.parent == target else str(target.parent)
+        dirs = []
+        for entry in sorted(target.iterdir(), key=lambda p: p.name.casefold()):
+            try:
+                if entry.is_dir() and not entry.name.startswith("."):
+                    dirs.append({"name": entry.name, "path": str(entry)})
+            except OSError:
+                continue
+        return {"ok": True, "path": str(target), "parent": parent, "dirs": dirs[:200]}
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 def pick_folder(initial: str = "", timeout: int = 300) -> dict:
@@ -147,6 +174,12 @@ class CompanionHandler(d.DashboardHandler):
         if path == '/ops/roles':
             from core.role_settings import current
             return self._send_json({'roles': current(d.load_config()), 'csrf': self.server.bridge_token if self.authorized() else None})
+        if path == '/ops/projects':
+            return self._send_json({'ok': True, 'projects': project_registry()})
+        if path == '/ops/browse':
+            q = parse_qs(urlsplit(self.path).query)
+            res = browse_directories(q.get('path', [''])[0])
+            return self._send_json(res, 200 if res.get('ok') else 400)
         if path == '/ops/model-catalog':
             from core import cc_switch, model_settings
             from core.role_settings import current as current_roles

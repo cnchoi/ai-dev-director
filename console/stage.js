@@ -113,6 +113,7 @@ async function openRoleMenu(label){
   const menu=$('role-menu'),slot=Number(label.dataset.slot),role=ROLES[slot];
   if(!roleSettings||replay){return;}
   if(!menu.hidden&&menu.dataset.slot===String(slot)){menu.hidden=true;return;}
+  menu.onclick=e=>e.stopPropagation();
   menu.dataset.slot=String(slot);
   await pollCatalog(false);
   const key=role.toLowerCase();
@@ -519,12 +520,19 @@ function start(){
   Trinity.init($('trinity-canvas'),{onFrame});
   if(params.get('broadcast')==='1'||attract)document.body.classList.add('broadcast');   // e.g. an OBS browser source: /?attract=1
   $('tab-stage').onclick=()=>setView('stage');$('tab-workshop').onclick=()=>setView('workshop');$('attention-go').onclick=()=>setView('workshop');
-  $('top-project').onclick=async()=>{const b=$('top-project');if(b.disabled||replay)return;b.disabled=true;
-    try{const r=await chooseProjectFolder();if(r)notice(r.ok?'작업 폴더를 바꿨습니다 · '+r.path:'선택할 수 없는 폴더입니다 · '+r.message);}
-    catch(e){notice('폴더 선택 창을 열지 못했습니다 · '+e.message+' (작업실 탭에서 경로를 직접 입력할 수 있습니다)');}
-    finally{b.disabled=false;pollStatus();pollChat();}};
+  $('top-project').onclick=async e=>{
+    e.stopPropagation();
+    const pm=$('project-menu');
+    if(!pm){return;}
+    if(!pm.hidden){pm.hidden=true;return;}
+    if(replay)return;
+    await openProjectMenu($('top-project'));
+  };
   for(const label of document.querySelectorAll('.slot-label')){label.title='클릭하여 AI · 연결 채널(구독/cc-switch) · 모델 · 추론 강도 설정';label.onclick=e=>{e.stopPropagation();openRoleMenu(label);};}
-  document.addEventListener('click',e=>{if(!e.target.closest('#role-menu'))$('role-menu').hidden=true;});
+  document.addEventListener('click',e=>{
+    if(!e.target.closest('#role-menu'))$('role-menu').hidden=true;
+    if($('project-menu')&&!e.target.closest('#project-menu')&&!e.target.closest('#top-project'))$('project-menu').hidden=true;
+  });
   if($('btn-quota-refresh'))$('btn-quota-refresh').onclick=async()=>{const b=$('btn-quota-refresh');b.disabled=true;await pollQuota(true);b.disabled=false;};
   $('btn-replay').onclick=startReplay;$('replay-stop').onclick=stopReplay;
   $('btn-broadcast').onclick=()=>setBroadcast(!document.body.classList.contains('broadcast'));
@@ -535,13 +543,112 @@ function start(){
   $('chat-text').addEventListener('input',grow);
   $('chat-text').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send($('chat-text').value);}});
   document.addEventListener('keydown',e=>{
-    if(e.key==='Escape'){$('chat-log').hidden=true;$('role-menu').hidden=true;if(replay)stopReplay();return;}
+    if(e.key==='Escape'){$('chat-log').hidden=true;$('role-menu').hidden=true;if($('project-menu'))$('project-menu').hidden=true;if(replay)stopReplay();return;}
     if(e.target.closest('textarea,input,[contenteditable]')||e.ctrlKey||e.metaKey||e.altKey||document.body.dataset.view!=='stage')return;
     if(e.key==='b'||e.key==='B'||e.key==='ㅠ')setBroadcast(!document.body.classList.contains('broadcast'));
     if(e.key==='r'||e.key==='R'||e.key==='ㄱ')startReplay();});
   setInterval(()=>{const d=new Date();$('top-clock').textContent=[d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');if(!replay)tickTimer();},1000);
   pollActivity();pollStatus();pollChat();pollRoles();pollCatalog();pollQuota();setInterval(pollRoles,8000);setInterval(pollQuota,60000);
   setInterval(pollActivity,3000);setInterval(pollStatus,6000);setInterval(pollChat,3000);
+}
+async function applyProjectPath(path){
+  const p=(path||'').trim();
+  if(!p)return {ok:false,message:'경로를 입력해 주세요.'};
+  const res=await fetch('/project',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','Accept':'application/json'},body:new URLSearchParams({path:p}).toString()}).then(r=>r.json());
+  const ok=res.status==='ok';
+  notice(ok?'작업 폴더를 바꿨습니다 · '+p:'선택할 수 없는 폴더입니다 · '+(res.message||''));
+  if(ok){pollStatus();pollChat();pollActivity();}
+  return {ok,path:p,message:res.message||''};
+}
+async function openProjectMenu(anchor){
+  const pm=$('project-menu');
+  pm.onclick=e=>e.stopPropagation();
+  pm.replaceChildren(el('div','프로젝트 목록 불러오는 중…','footnote'));
+  const ar=anchor.getBoundingClientRect();
+  pm.style.left=Math.max(12,Math.min(ar.left,window.innerWidth-342)).toFixed(0)+'px';
+  pm.style.top=(ar.bottom+8).toFixed(0)+'px';
+  pm.hidden=false;
+
+  let projects=[];
+  try{const data=await getJSON('/ops/projects');projects=data.projects||[];}catch(e){projects=[];}
+
+  let mode='projects',browsePath=(status&&status.project_path)||'D:\\projects';
+
+  async function renderBrowse(targetPath){
+    pm.replaceChildren(el('div','폴더 목록 불러오는 중…','footnote'));
+    let data;
+    try{data=await getJSON('/ops/browse?path='+encodeURIComponent(targetPath||''));}
+    catch(e){data={ok:false,error:e.message};}
+    pm.replaceChildren();
+    const head=el('div','','pm-head');
+    head.append(el('strong','폴더 찾아보기'));
+    const backList=el('button','← 프로젝트 목록','pm-btn');backList.type='button';
+    backList.onclick=()=>{mode='projects';renderProjects();};
+    head.append(backList);pm.append(head);
+
+    if(!data.ok){
+      pm.append(el('div',data.error||'폴더를 열 수 없습니다.','footnote'));
+      const retryRoot=el('button','드라이브 목록 보기','pm-btn');retryRoot.type='button';
+      retryRoot.onclick=()=>renderBrowse('');pm.append(retryRoot);
+      return;
+    }
+    browsePath=data.path||'';
+    const curRow=el('div','','pm-head');
+    curRow.append(el('small',browsePath||'내 PC 드라이브','footnote'));
+    if(browsePath){
+      const chooseHere=el('button','이 폴더 선택','pm-btn primary');chooseHere.type='button';
+      chooseHere.onclick=async()=>{chooseHere.disabled=true;const r=await applyProjectPath(browsePath);chooseHere.disabled=false;if(r.ok)pm.hidden=true;};
+      curRow.append(chooseHere);
+    }
+    pm.append(curRow);
+
+    const list=el('div','','pm-list');
+    if(browsePath){
+      const up=el('button','','pm-item');up.type='button';
+      up.append(el('b','⬆ 상위 폴더 (..)'),el('small',data.parent||'드라이브 목록'));
+      up.onclick=()=>renderBrowse(data.parent||'');
+      list.append(up);
+    }
+    for(const d of (data.dirs||[])){
+      const b=el('button','','pm-item');b.type='button';
+      b.append(el('b','📁 '+d.name),el('small',d.path));
+      b.onclick=()=>renderBrowse(d.path);
+      list.append(b);
+    }
+    if(!(data.dirs||[]).length)list.append(el('div','하위 폴더가 없습니다.','footnote'));
+    pm.append(list);
+  }
+
+  function renderProjects(){
+    pm.replaceChildren();
+    const head=el('div','','pm-head');
+    head.append(el('strong','작업할 프로젝트 선택'));
+    const osBtn=el('button','📁 다른 폴더 찾기','pm-btn');osBtn.type='button';osBtn.title='내 PC의 다른 드라이브/폴더 탐색';
+    osBtn.onclick=()=>{mode='browse';renderBrowse(browsePath);};
+    head.append(osBtn);pm.append(head);
+
+    const list=el('div','','pm-list');
+    const curPath=(status&&status.project_path)||'';
+    if(!projects.length){
+      list.append(el('div','허용된 폴더에서 프로젝트를 찾지 못했습니다. 아래에 직접 입력해 주세요.','footnote'));
+    }else{
+      for(const pr of projects){
+        const b=el('button','','pm-item');b.type='button';
+        if(curPath&&curPath.toLowerCase()===String(pr.path||'').toLowerCase())b.classList.add('on');
+        b.append(el('b',pr.name),el('small',pr.path));
+        b.onclick=async()=>{b.disabled=true;const r=await applyProjectPath(pr.path);b.disabled=false;if(r.ok)pm.hidden=true;};
+        list.append(b);
+      }
+    }
+    pm.append(list);
+
+    const form=document.createElement('form');form.className='pm-manual';
+    const inp=document.createElement('input');inp.type='text';inp.placeholder='직접 입력 (예: D:\\projects\\my_app)';inp.value=curPath;
+    const go=el('button','선택','pm-btn primary');go.type='submit';
+    form.onsubmit=async e=>{e.preventDefault();go.disabled=true;const r=await applyProjectPath(inp.value);go.disabled=false;if(r.ok)pm.hidden=true;};
+    form.append(inp,go);pm.append(form);
+  }
+  renderProjects();
 }
 window.TrinityStage={model:()=>lastModel,replaying:()=>!!replay};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();

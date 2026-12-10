@@ -163,6 +163,24 @@ body.broadcast .slot-role::after,body.replaying .slot-role::after{content:""}
 #role-menu .rm-icon:hover{color:var(--text);border-color:var(--line2)}
 #role-menu button:disabled{opacity:.5;cursor:wait}
 
+/* ---------- project picker popover */
+#project-menu{position:fixed;z-index:6;width:330px;max-width:calc(100vw - 24px);padding:12px;border-radius:14px;background:rgba(7,10,19,.97);border:1px solid var(--line2);box-shadow:0 24px 60px #000d;display:flex;flex-direction:column;gap:8px}
+#project-menu[hidden]{display:none}
+#project-menu .pm-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#project-menu .pm-head strong{font-size:12.5px;color:var(--text)}
+#project-menu .pm-list{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto}
+#project-menu .pm-item{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 9px;border-radius:8px;border:1px solid transparent;background:rgba(255,255,255,.04);color:var(--text);text-align:left;cursor:pointer}
+#project-menu .pm-item:hover{background:rgba(255,255,255,.1);border-color:var(--line2)}
+#project-menu .pm-item.on{border-color:#74a9ff;background:rgba(116,169,255,.12)}
+#project-menu .pm-item b{font-size:12.5px;font-weight:600}
+#project-menu .pm-item small{font:400 10.5px var(--num);color:var(--muted)}
+#project-menu .pm-manual{display:flex;gap:6px}
+#project-menu .pm-manual input{flex:1;min-width:0;height:32px;padding:0 8px;border-radius:8px;border:1px solid var(--line2);background:rgba(17,24,42,.92);color:var(--text);font:500 12px var(--num);outline:none}
+#project-menu .pm-manual input:focus{border-color:#74a9ff}
+#project-menu .pm-btn{height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--line2);background:rgba(255,255,255,.08);color:var(--text);font:600 12px var(--body);cursor:pointer;white-space:nowrap}
+#project-menu .pm-btn:hover{background:rgba(255,255,255,.15)}
+#project-menu .pm-btn.primary{background:linear-gradient(135deg,#3b82f6,#6366f1);border-color:transparent;color:#fff}
+
 /* ---------- subscription quota card */
 .quota-card{padding:9px 11px;gap:6px}
 .quota-refresh{height:22px;width:24px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--muted);font-size:12px;cursor:pointer;line-height:1}
